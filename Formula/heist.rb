@@ -1,8 +1,8 @@
 class Heist < Formula
   desc "Command-line interface for the Heist API"
   homepage "https://github.com/heist-security/heist-go"
-  url "https://github.com/heist-security/heist-go/archive/refs/tags/cmd/heist/v0.10.0.tar.gz"
-  sha256 "9c7802911e6fbcd4c588258faebe4c151dc51929f11b864733006f9ee6d408a9"
+  url "https://github.com/heist-security/heist-go/archive/refs/tags/cmd/heist/v0.12.0.tar.gz"
+  sha256 "a62a4d2e300ebc855a5c51be36eaeef4327f4ab79e8c2267a7df52200db97487"
   license "MIT"
 
   # SDK releases (vX.Y.Z) share the repository; only CLI tags are releases of this formula.
