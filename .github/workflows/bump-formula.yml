@@ -1,0 +1,79 @@
+name: Bump formula
+
+# Adopts each new published heist CLI release: scripts/bump-formula.sh updates
+# the formula's url and sha256, then this opens a PR that merges when its
+# checks pass. Merging publishes to `brew upgrade` users; the CLI release
+# itself was already approved in heist-go.
+#
+# The PR is pushed and opened with the release App's token: a PR opened with
+# GITHUB_TOKEN starts no workflows, so its required checks would never run.
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump-formula
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update the formula
+        id: bump
+        env:
+          # heist-go is public; this only reads its releases.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(scripts/bump-formula.sh)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Get the release App's token
+        id: app
+        if: steps.bump.outputs.version != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the PR
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="heist-$VERSION"
+          # One PR per version. If someone closed it, don't open it again.
+          if [ "$(gh pr list --head "$branch" --state all --json number --jq length)" != 0 ]; then
+            echo "A PR for $VERSION already exists"
+            exit 0
+          fi
+
+          # Commit as the App, so the PR's commits are attributed to its author.
+          bot="${APP_SLUG}[bot]"
+          id="$(gh api "users/${bot}" --jq .id)"
+          git config user.name "$bot"
+          git config user.email "${id}+${bot}@users.noreply.github.com"
+          git switch -c "$branch"
+          git add Formula/heist.rb
+          git commit -m "feat(heist): update to $VERSION"
+
+          gh auth setup-git
+          git push --force origin "$branch"
+          url="$(gh pr create --head "$branch" \
+            --title "feat(heist): update to $VERSION" \
+            --body "Updates the formula to [heist CLI $VERSION](https://github.com/heist-security/heist-go/releases/tag/cmd/heist/v$VERSION) (\`scripts/bump-formula.sh\`). Merges when checks pass, which publishes it to \`brew upgrade\` users.")"
+          gh pr merge --auto --squash "$url"
